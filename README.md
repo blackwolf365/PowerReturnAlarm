@@ -1,0 +1,1 @@
+PowerReturnAlarm is a lightweight Android app that plays a looping alarm when Wi-Fi returns after a connection loss. It works with any Wi-Fi network and is useful for noticing when your router comes back online after a power outage. Monitoring is started manually, with optional periodic checks disabled by default. No internet permission, ads, or telemetry.

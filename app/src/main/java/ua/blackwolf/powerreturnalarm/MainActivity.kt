@@ -2,8 +2,11 @@ package ua.blackwolf.powerreturnalarm
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -14,6 +17,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.widget.ArrayAdapter
@@ -39,6 +43,8 @@ class MainActivity : Activity() {
     private lateinit var pollingCheck: CheckBox
     private lateinit var intervalSpinner: Spinner
     private lateinit var logText: TextView
+    private lateinit var logScroll: ScrollView
+    private var darkTheme = false
     private lateinit var startButton: Button
     private lateinit var stopButton: Button
 
@@ -49,6 +55,8 @@ class MainActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        darkTheme = AppPrefs.darkTheme(this)
+        setTheme(if (darkTheme) R.style.AppTheme_Dark else R.style.AppTheme)
         super.onCreate(savedInstanceState)
         createNotificationChannel()
         buildInterface()
@@ -98,17 +106,40 @@ class MainActivity : Activity() {
             }
         }
 
+        scroll.setBackgroundColor(themeColor(0xFFF3F5F7L, 0xFF121820L))
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         val title = TextView(this).apply {
             text = "Wi-Fi Alarm"
             textSize = 27f
-            setTextColor(0xFF18212B.toInt())
+            setTextColor(themeColor(0xFF18212BL, 0xFFE6EDF3L))
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         }
-        content.addView(title, matchWrap())
+        header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val themeButton = TextView(this).apply {
+            text = if (darkTheme) "☀️" else "🌙"
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(5), dp(4), dp(5))
+            contentDescription = if (darkTheme) "Увімкнути світлу тему" else "Увімкнути темну тему"
+            isClickable = true
+            isFocusable = true
+            setBackgroundResource(android.R.drawable.list_selector_background)
+            setOnClickListener {
+                AppPrefs.setDarkTheme(this@MainActivity, !AppPrefs.darkTheme(this@MainActivity))
+                recreate()
+            }
+        }
+        header.addView(themeButton, LinearLayout.LayoutParams(dp(48), dp(48)))
+        content.addView(header, matchWrap())
 
         statusText = TextView(this).apply {
             textSize = 16f
-            setTextColor(0xFF315E8A.toInt())
+            setTextColor(themeColor(0xFF315E8AL, 0xFF8AB4F8L))
             setPadding(0, dp(14), 0, dp(16))
         }
         content.addView(statusText, matchWrap())
@@ -134,7 +165,7 @@ class MainActivity : Activity() {
 
         soundText = TextView(this).apply {
             textSize = 13f
-            setTextColor(0xFF52606D.toInt())
+            setTextColor(themeColor(0xFF52606DL, 0xFFB3C0CCL))
             setPadding(0, dp(5), 0, dp(8))
         }
         content.addView(soundText, matchWrap())
@@ -159,7 +190,7 @@ class MainActivity : Activity() {
         val pollingNote = TextView(this).apply {
             text = "Вимкнено за замовчуванням. Android може відкладати перевірки під час енергозбереження."
             textSize = 12f
-            setTextColor(0xFF687581.toInt())
+            setTextColor(themeColor(0xFF687581L, 0xFFA0ACB8L))
             setPadding(0, dp(4), 0, dp(8))
         }
         content.addView(pollingNote, matchWrap())
@@ -179,23 +210,49 @@ class MainActivity : Activity() {
         addSectionTitle(content, "Журнал подій")
         logText = TextView(this).apply {
             textSize = 12f
-            setTextColor(0xFF34404B.toInt())
+            setTextColor(themeColor(0xFF34404BL, 0xFFD9E2ECL))
             setPadding(dp(10), dp(10), dp(10), dp(10))
-            setBackgroundColor(0xFFF0F2F4.toInt())
             typeface = android.graphics.Typeface.MONOSPACE
             text = "Подій поки немає."
+            setTextIsSelectable(true)
         }
-        content.addView(logText, LinearLayout.LayoutParams(
+        logScroll = ScrollView(this).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = true
+            setBackgroundColor(themeColor(0xFFF0F2F4L, 0xFF202A35L))
+            addView(logText)
+        }
+        content.addView(logScroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
+            dp(190)
         ))
+
+        val logButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val copyLogButton = Button(this).apply {
+            text = "Копіювати"
+            setOnClickListener { copyEventLog() }
+        }
+        val clearLogButton = Button(this).apply {
+            text = "Очистити"
+            setOnClickListener { confirmClearEventLog() }
+        }
+        val copyParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        copyParams.marginEnd = dp(5)
+        logButtons.addView(copyLogButton, copyParams)
+        val clearParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        clearParams.marginStart = dp(5)
+        logButtons.addView(clearLogButton, clearParams)
+        content.addView(logButtons, withTopMargin(matchWrap(), 2))
     }
 
     private fun addSectionTitle(parent: LinearLayout, text: String) {
         val view = TextView(this).apply {
             this.text = text
             textSize = 18f
-            setTextColor(0xFF18212B.toInt())
+            setTextColor(themeColor(0xFF18212BL, 0xFFE6EDF3L))
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setPadding(0, dp(20), 0, dp(6))
         }
@@ -235,16 +292,16 @@ class MainActivity : Activity() {
         if (!::statusText.isInitialized) return
         if (!WifiMonitorService.isRunning) {
             statusText.text = "Моніторинг не запущено"
-            statusText.setTextColor(0xFF687581.toInt())
+            statusText.setTextColor(themeColor(0xFF687581L, 0xFFA0ACB8L))
         } else {
             val siren = AppPrefs.sirenActive(this)
             val wifi = AppPrefs.wifiConnected(this)
             statusText.text = when {
-                siren -> "СИРЕНА АКТИВНА · розблокуй телефон, щоб вимкнути"
+                siren -> "Сирена активна"
                 wifi -> "Моніторинг активний · Wi-Fi підключено"
                 else -> "Моніторинг активний · очікування Wi-Fi"
             }
-            statusText.setTextColor(if (siren) 0xFFB3261E.toInt() else 0xFF315E8A.toInt())
+            statusText.setTextColor(if (siren) themeColor(0xFFB3261EL, 0xFFFF7B72L) else themeColor(0xFF315E8AL, 0xFF8AB4F8L))
         }
         startButton.isEnabled = !WifiMonitorService.isRunning
         stopButton.isEnabled = WifiMonitorService.isRunning
@@ -324,6 +381,30 @@ class MainActivity : Activity() {
         refreshScreen()
     }
 
+    private fun copyEventLog() {
+        val text = EventLog.read(this)
+        if (text == "Подій поки немає.") {
+            Toast.makeText(this, "Журнал порожній.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText("Wi-Fi Alarm — журнал подій", text))
+        Toast.makeText(this, "Журнал скопійовано.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun confirmClearEventLog() {
+        AlertDialog.Builder(this)
+            .setTitle("Очистити журнал подій?")
+            .setMessage("Усі записи буде видалено.")
+            .setNegativeButton("Скасувати", null)
+            .setPositiveButton("Очистити") { _, _ ->
+                EventLog.clear(this)
+                refreshScreen()
+                Toast.makeText(this, "Журнал очищено.", Toast.LENGTH_SHORT).show()
+            }
+            .show()
+    }
+
     private fun chooseAudioFile() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -372,6 +453,9 @@ class MainActivity : Activity() {
             cursor?.close()
         }
     }
+
+    private fun themeColor(light: Long, dark: Long): Int =
+        (if (darkTheme) dark else light).toInt()
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 

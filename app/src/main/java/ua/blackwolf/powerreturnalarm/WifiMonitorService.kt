@@ -48,7 +48,8 @@ class WifiMonitorService : Service() {
     private var monitoring = false
     private var wifiConnected = false
     private var networkCallbackRegistered = false
-    private var userPresentReceiverRegistered = false
+    private var deviceStateReceiverRegistered = false
+    private var lastKeyguardLockedState: Boolean? = null
     private var foregroundStarted = false
     private var sirenPlayer: MediaPlayer? = null
 
@@ -71,10 +72,29 @@ class WifiMonitorService : Service() {
         }
     }
 
-    private val userPresentReceiver = object : BroadcastReceiver() {
+    private val deviceStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_USER_PRESENT && sirenPlayer != null) {
-                stopSiren("Телефон розблоковано — сирену вимкнено")
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    // Let Android finish applying the keyguard state before checking it.
+                    mainHandler.postDelayed({
+                        if (!monitoring) return@postDelayed
+                        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+                        val locked = keyguard.isKeyguardLocked
+                        if (locked && lastKeyguardLockedState != true) {
+                            lastKeyguardLockedState = true
+                            EventLog.add(this@WifiMonitorService, "Телефон заблоковано.")
+                        }
+                    }, 500L)
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    lastKeyguardLockedState = false
+                    if (sirenPlayer != null) {
+                        stopSiren("Телефон розблоковано — сирену вимкнено.")
+                    } else {
+                        EventLog.add(this@WifiMonitorService, "Телефон розблоковано.")
+                    }
+                }
             }
         }
     }
@@ -216,7 +236,8 @@ class WifiMonitorService : Service() {
         wifiConnected = if (resuming) previousWifiState else currentWifiState
         AppPrefs.setSirenActive(this, false)
 
-        registerUserPresentReceiver()
+        registerDeviceStateReceiver()
+        lastKeyguardLockedState = (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
         if (resuming) {
             EventLog.add(this, "Моніторинг відновлено після перезапуску служби.")
             if (currentWifiState != previousWifiState) {
@@ -245,25 +266,30 @@ class WifiMonitorService : Service() {
         updateNotification()
     }
 
-    private fun registerUserPresentReceiver() {
-        if (userPresentReceiverRegistered) return
-        val filter = IntentFilter(Intent.ACTION_USER_PRESENT)
+    private fun registerDeviceStateReceiver() {
+        if (deviceStateReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
         if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(userPresentReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            // System broadcasts from privileged components require an exported receiver.
+            registerReceiver(deviceStateReceiver, filter, Context.RECEIVER_EXPORTED)
         } else {
             @Suppress("DEPRECATION")
-            registerReceiver(userPresentReceiver, filter)
+            registerReceiver(deviceStateReceiver, filter)
         }
-        userPresentReceiverRegistered = true
+        deviceStateReceiverRegistered = true
     }
 
-    private fun unregisterUserPresentReceiver() {
-        if (!userPresentReceiverRegistered) return
+    private fun unregisterDeviceStateReceiver() {
+        if (!deviceStateReceiverRegistered) return
         try {
-            unregisterReceiver(userPresentReceiver)
+            unregisterReceiver(deviceStateReceiver)
         } catch (_: IllegalArgumentException) {
         }
-        userPresentReceiverRegistered = false
+        deviceStateReceiverRegistered = false
+        lastKeyguardLockedState = null
     }
 
     private fun queryWifiNetworks(): Set<Network> {
@@ -419,7 +445,7 @@ class WifiMonitorService : Service() {
             }
             networkCallbackRegistered = false
         }
-        unregisterUserPresentReceiver()
+        unregisterDeviceStateReceiver()
 
         if (sirenPlayer != null) stopSiren("Моніторинг зупинено — сирену вимкнено.")
         AppPrefs.setWifiConnected(this, false)
@@ -439,7 +465,7 @@ class WifiMonitorService : Service() {
             }
             networkCallbackRegistered = false
         }
-        unregisterUserPresentReceiver()
+        unregisterDeviceStateReceiver()
         sirenPlayer?.let {
             try {
                 it.release()

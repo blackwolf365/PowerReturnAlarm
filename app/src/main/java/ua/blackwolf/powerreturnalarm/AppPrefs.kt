@@ -11,6 +11,7 @@ object AppPrefs {
     private const val KEY_POLL_INTERVAL = "poll_interval_minutes"
     private const val KEY_SOUND_PATH = "sound_path"
     private const val KEY_SOUND_NAME = "sound_name"
+    private const val KEY_DARK_THEME = "dark_theme"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -60,5 +61,12 @@ object AppPrefs {
             .putString(KEY_SOUND_PATH, path)
             .putString(KEY_SOUND_NAME, name)
             .apply()
+    }
+
+    fun darkTheme(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_DARK_THEME, false)
+
+    fun setDarkTheme(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_DARK_THEME, enabled).apply()
     }
 }

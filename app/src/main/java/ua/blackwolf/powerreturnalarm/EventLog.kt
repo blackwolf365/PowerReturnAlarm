@@ -31,7 +31,17 @@ object EventLog {
         val file = File(context.filesDir, FILE_NAME)
         if (!file.exists()) return "Подій поки немає."
         return synchronized(lock) {
-            file.readText(Charsets.UTF_8).takeLast(12_000).ifBlank { "Подій поки немає." }
+            file.readText(Charsets.UTF_8).ifBlank { "Подій поки немає." }
         }
+    }
+
+    fun clear(context: Context) {
+        val file = File(context.filesDir, FILE_NAME)
+        synchronized(lock) {
+            file.writeText("", Charsets.UTF_8)
+        }
+        context.sendBroadcast(
+            Intent(WifiMonitorService.ACTION_STATUS_CHANGED).setPackage(context.packageName)
+        )
     }
 }
